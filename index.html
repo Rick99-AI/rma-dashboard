@@ -200,7 +200,9 @@ noscript{font-size:13px;color:var(--err)}
 <script>
 (function () {
   var DATA = "", PASS = "plaud2026@", SALT = "rma-dashboard-page-v1", ITER = 600000, STORE = "rma-dashboard-key";
-  var DATA_URL = "./dashboard-data.bin?v=7917794e7a6f667f";
+  var DATA_URL = "./dashboard-main.bin?v=bb17d21546718d29";
+  var MEDIA_URL = "./dashboard-media/";
+  var MEDIA_PREVIEW = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7#rma-";
   var $ = function (id) { return document.getElementById(id); };
   var form = $("f"), em = $("em"), rm = $("rm"), go = $("go"), err = $("err");
   function show() {
@@ -240,10 +242,13 @@ noscript{font-size:13px;color:var(--err)}
   }
   async function loadPayload() {
     if (DATA) return bytes(DATA);
+    return fetchBytes(DATA_URL);
+  }
+  async function fetchBytes(url) {
     var controller = new AbortController();
     var timeout = setTimeout(function () { controller.abort(); }, 45000);
     try {
-      var response = await fetch(DATA_URL, { signal: controller.signal });
+      var response = await fetch(url, { signal: controller.signal });
       if (!response.ok) throw new Error("HTTP " + response.status);
       return new Uint8Array(await response.arrayBuffer());
     } catch (cause) {
@@ -261,10 +266,70 @@ noscript{font-size:13px;color:var(--err)}
     } catch (cause) {
       throw new Error("页面数据校验未通过（页面可能未更新完），请刷新后重试");
     }
-    return new Response(new Blob([plain]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+    var html = await new Response(new Blob([plain]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+    return { html: html, key: key };
   }
-  function render(html) {
-    var doc = new DOMParser().parseFromString(html, "text/html");
+  function loadMediaOnView(key) {
+    var selector = 'img[src^="' + MEDIA_PREVIEW + '"]';
+    var urls = new Map();
+    function hydrate(img) {
+      var src = img.getAttribute("src");
+      if (!src || !src.startsWith(MEDIA_PREVIEW)) return;
+      var file = src.slice(MEDIA_PREVIEW.length);
+      var type = /\.([a-z]+)\.bin$/.exec(file);
+      if (!/^[a-f0-9]{32}\.(png|webp|jpeg|gif)\.bin$/.test(file)) return;
+      if (!urls.has(file)) {
+        urls.set(file, fetchBytes(MEDIA_URL + file).then(function (blob) {
+          return crypto.subtle.decrypt({ name: "AES-GCM", iv: blob.subarray(0, 12) }, key, blob.subarray(12));
+        }).then(function (image) {
+          return URL.createObjectURL(new Blob([image], { type: "image/" + type[1] }));
+        }).catch(function (failure) {
+          urls.delete(file);
+          throw failure;
+        }));
+      }
+      urls.get(file).then(function (url) {
+        if (img.getAttribute("src") !== src) return;
+        var a = img.closest("a");
+        if (a && a.getAttribute("href") === src) a.href = url;
+        img.src = url;
+      }).catch(function () {
+        img.title = "图片下载未完成，点击重试";
+      });
+    }
+    var visible = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (!entry.isIntersecting) return;
+        visible.unobserve(entry.target);
+        hydrate(entry.target);
+      });
+    }, { rootMargin: "160px" });
+    var observe = function (img) { visible.observe(img); };
+    document.body.querySelectorAll(selector).forEach(observe);
+    new MutationObserver(function (changes) {
+      changes.forEach(function (change) {
+        if (change.type === "attributes" && change.target.matches(selector)) observe(change.target);
+        change.addedNodes.forEach(function (node) {
+          if (node.nodeType !== 1) return;
+          if (node.matches(selector)) observe(node);
+          node.querySelectorAll(selector).forEach(observe);
+        });
+        change.removedNodes.forEach(function (node) {
+          if (node.nodeType !== 1) return;
+          if (node.matches("img")) visible.unobserve(node);
+          node.querySelectorAll("img").forEach(function (img) { visible.unobserve(img); });
+        });
+      });
+    }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["src"] });
+    document.body.addEventListener("click", function (e) {
+      var image = e.target.closest(selector);
+      if (!image) return;
+      if (image.closest("a")) e.preventDefault();
+      hydrate(image);
+    }, true);
+  }
+  function render(page) {
+    var doc = new DOMParser().parseFromString(page.html, "text/html");
     if (!doc || !doc.body || !doc.body.hasChildNodes()) throw new Error("empty");
     var scripts = [].slice.call(doc.querySelectorAll("script")), i;
     for (i = 0; i < scripts.length; i++) { if (scripts[i].parentNode) scripts[i].parentNode.removeChild(scripts[i]); }
@@ -278,6 +343,7 @@ noscript{font-size:13px;color:var(--err)}
       n.text = s.text;
       try { document.body.appendChild(n); } catch (e) {}
     }
+    if (MEDIA_URL) loadMediaOnView(page.key);
   }
   function openWith(pass, rememberKey) {
     var enc = new TextEncoder(), key;
