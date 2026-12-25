@@ -200,7 +200,7 @@ noscript{font-size:13px;color:var(--err)}
 <script>
 (function () {
   var DATA = "", PASS = "plaud2026@", SALT = "rma-dashboard-page-v1", ITER = 600000, STORE = "rma-dashboard-key";
-  var DATA_URL = "./dashboard-main.bin?v=391e5c683e170ad2";
+  var DATA_URL = "./dashboard-main.bin?v=25c1292ed4e3551b";
   var MEDIA_URL = "./dashboard-media/";
   var MEDIA_PREVIEW = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7#rma-";
   var $ = function (id) { return document.getElementById(id); };
@@ -336,15 +336,6 @@ noscript{font-size:13px;color:var(--err)}
     document.title = doc.title || document.title;
     document.head.replaceChildren.apply(document.head, Array.from(doc.head.childNodes));
     document.body.replaceChildren.apply(document.body, Array.from(doc.body.childNodes));
-    if (MEDIA_URL) {
-      window.__RMA_FETCH_WAREHOUSE_WEEKS = async function () {
-        var minute = Math.floor(Date.now() / 60000);
-        var file = await fetchBytes("./warehouse-weeks.bin?v=" + minute);
-        var contents = await crypto.subtle.decrypt(
-          { name: "AES-GCM", iv: file.subarray(0, 12) }, page.key, file.subarray(12));
-        return JSON.parse(new TextDecoder().decode(contents));
-      };
-    }
     booted = true;
     for (i = 0; i < scripts.length; i++) {
       var s = scripts[i], n = document.createElement("script"), a;
